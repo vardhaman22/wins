@@ -8,7 +8,7 @@ A `Makefile` has been added to the rancher-wins project to streamline container 
 
 1. **`Makefile`** - Main build automation file with targets for building and pushing images
 2. **`MAKEFILE_USAGE.md`** - Comprehensive usage guide with examples
-3. **`.github/workflows/release-with-makefile.yaml`** - Example GitHub Actions workflow
+3. **`.github/workflows/release-with-makefile.yaml`** - Manual public image publishing workflow
 
 ## Quick Start
 
@@ -32,7 +32,7 @@ make build TAG=v1.0.0 REPO=myrepo
 
 ### For the publish-image Action
 
-The Makefile provides two key targets required by the rancher/ecm-distro-tools `publish-image` action:
+The Makefile provides a target for public publishing with the rancher/ecm-distro-tools `publish-image` action:
 
 #### 1. `push-image` - For public registries (Docker Hub)
 
@@ -43,6 +43,7 @@ The Makefile provides two key targets required by the rancher/ecm-distro-tools `
     image: wins
     tag: ${{ github.ref_name }}
     platforms: windows/amd64
+    skip-buildx-setup: true
     
     public-repo: rancher
     public-username: ${{ env.DOCKER_USERNAME }}
@@ -51,23 +52,9 @@ The Makefile provides two key targets required by the rancher/ecm-distro-tools `
     push-to-prime: false
 ```
 
-#### 2. `push-prime-image` - For Rancher Prime registries
-
-```yaml
-- name: Publish to prime registry
-  uses: rancher/ecm-distro-tools/actions/publish-image@master
-  with:
-    image: wins
-    tag: ${{ github.ref_name }}
-    platforms: windows/amd64
-    
-    prime-repo: rancher
-    prime-registry: ${{ env.PRIME_REGISTRY }}
-    prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
-    prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
-    prime-make-target: push-prime-image
-    push-to-public: false
-```
+Prime publishing is not configured. The existing `push-prime-image` target
+does not provide the image ID or attestations required by the action and must
+not be used for Prime publishing without further changes.
 
 ## Available Targets
 
@@ -79,7 +66,7 @@ The Makefile provides two key targets required by the rancher/ecm-distro-tools `
 | `make build-ltsc2022` | Build Windows 2022 image |
 | `make build-ltsc2025` | Build Windows 2025 image |
 | `make push-image` | Build and push to public registry |
-| `make push-prime-image` | Build and push to prime registry with attestations |
+| `make push-prime-image` | Existing target; not ready for Prime publishing |
 | `make clean` | Clean up built artifacts |
 
 ## Configuration Variables
@@ -116,16 +103,16 @@ Examples:
 
 ## GitHub Actions Integration
 
-### Complete Release Workflow Example
+### Manual image publishing
 
-For a complete example showing how to integrate with the publish-image action, see:
+For the manual public image publishing workflow, see:
 - `.github/workflows/release-with-makefile.yaml`
 
-This demonstrates:
+This workflow provides:
 - Building on Windows runners
 - Pushing to public Docker Hub registry
-- Pushing to Rancher Prime registry with SBOM and provenance attestations
-- Skipping prime push for pre-release (RC) versions
+- A combined Windows image manifest
+- No Prime push
 
 ## Important Notes
 
@@ -150,7 +137,7 @@ The `build.json` file contains pinned SHA digests for Windows NanoServer base im
 ## For More Information
 
 - Full usage guide: [`MAKEFILE_USAGE.md`](./MAKEFILE_USAGE.md)
-- Example workflow: [`.github/workflows/release-with-makefile.yaml`](.github/workflows/release-with-makefile.yaml)
+- Publishing workflow: [`.github/workflows/release-with-makefile.yaml`](.github/workflows/release-with-makefile.yaml)
 - publish-image action: [rancher/ecm-distro-tools](https://github.com/rancher/ecm-distro-tools/tree/master/actions/publish-image)
 
 ## Troubleshooting

@@ -6,7 +6,7 @@ This guide explains how to use the `Makefile` to build Windows container images 
 
 The Makefile provides convenient targets for:
 - Building Windows container images for different Windows versions (ltsc2019, ltsc2022, ltsc2025)
-- Pushing images to public and private registries
+- Pushing images to public registries
 - Integration with the rancher/ecm-distro-tools publish-image GitHub Action
 
 ## Local Development
@@ -65,6 +65,7 @@ This target is called by the action when pushing to public registries (Docker Hu
     image: wins
     tag: ${{ github.ref_name }}
     platforms: windows/amd64
+    skip-buildx-setup: true
     
     public-repo: rancher
     public-username: ${{ env.DOCKER_USERNAME }}
@@ -73,28 +74,9 @@ This target is called by the action when pushing to public registries (Docker Hu
     push-to-prime: false
 ```
 
-#### `push-prime-image` target
-
-This target is called by the action when pushing to Rancher Prime registries with supply chain security features (SBOM and provenance attestations).
-
-**Usage in GitHub Actions:**
-
-```yaml
-- name: Push images to prime registry
-  if: ${{ !contains(github.ref_name, '-rc') }}
-  uses: rancher/ecm-distro-tools/actions/publish-image@master
-  with:
-    image: wins
-    tag: ${{ github.ref_name }}
-    platforms: windows/amd64
-    push-to-public: false
-    
-    prime-repo: rancher
-    prime-registry: ${{ env.PRIME_REGISTRY }}
-    prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
-    prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
-    prime-make-target: push-prime-image
-```
+Prime publishing is disabled. The existing `push-prime-image` target does not
+provide the image ID or attestations required by the action and needs further
+work before it can be used for Prime publishing.
 
 ## Makefile Variables
 
@@ -129,48 +111,11 @@ The build process works as follows:
    - `rancher/wins:v1.0.0-windows-ltsc2022`
    - `rancher/wins:v1.0.0-windows-ltsc2019`
 
-## GitHub Actions Workflow Example
+## GitHub Actions Workflow
 
-Here's a complete example of using the Makefile with the publish-image action:
-
-```yaml
-name: Release
-
-on:
-  push:
-    tags:
-      - '*'
-
-jobs:
-  push-multiarch:
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v4
-
-      - name: Read secrets
-        uses: rancher-eio/read-vault-secrets@main
-        with:
-          secrets: |
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
-
-      - name: Push images to public registry
-        uses: rancher/ecm-distro-tools/actions/publish-image@master
-        with:
-          image: wins
-          tag: ${{ github.ref_name }}
-          platforms: windows/amd64
-
-          public-repo: rancher
-          public-username: ${{ env.DOCKER_USERNAME }}
-          public-password: ${{ env.DOCKER_PASSWORD }}
-          make-target: push-image
-          push-to-prime: false
-```
+See [the integration guide](./MAKEFILE_INTEGRATION.md) for the manual public
+image publishing workflow, its tag requirements, and its interaction with the
+existing release workflow.
 
 ## Important Notes for Windows Containers
 

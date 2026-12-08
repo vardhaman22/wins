@@ -54,3 +54,4 @@ if ($Tag -eq "") {
 
 # Don't run this command from the scripts directory, always use the parent directory (i.e ./scripts/build-image)
 docker build -f Dockerfile --build-arg NANOSERVER_VERSION=$NanoServerVersionTag --build-arg ARCH=amd64 --build-arg MAINTAINERS="harrison.affel@suse.com" --build-arg REPO=https://github.com/rancher/wins -t $Repo/wins:$Tag-windows-$NanoServerVersion .
+exit $LASTEXITCODE

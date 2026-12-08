@@ -1,143 +1,121 @@
-# Example GitHub Actions workflow demonstrating Makefile usage with publish-image action
-# This is a reference implementation showing how to integrate rancher-wins with the
-# rancher/ecm-distro-tools publish-image GitHub Action
-#
-# Note: This is an example. The actual workflow in .github/workflows/release.yaml
-# may have different requirements specific to this project.
-
-name: Release with Makefile Example
+name: Publish Windows images
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to build and publish
+        required: true
+        type: string
 
 jobs:
-  # Build Windows 2022 image on Windows 2022 runner
-  build-push-windows-2022:
-    runs-on: windows-2022
+  publish-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            nanoserver: ltsc2022
+          - runner: windows-2025
+            nanoserver: ltsc2019
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       id-token: write
     env:
-      REPO: rancher
-      TAG: ${{ github.ref_name }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NANOSERVER_VERSION: ${{ matrix.nanoserver }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: Validate image tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,110}$ ]]; then
+            echo "Tag must be a valid Docker tag of at most 111 characters."
+            exit 1
+          fi
 
-      - name: Set up Docker credentials
-        uses: rancher-eio/read-vault-secrets@main
+      - name: Checkout release tag
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
-          secrets: |
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD
+          ref: refs/tags/${{ inputs.tag }}
 
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      # - name: Retrieve Docker Hub credentials
+      #   uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
+      #   with:
+      #     secrets: |
+      #       secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
+      #       secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD
+
+      # - name: Log in to Docker Hub
+      #   uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+      #   with:
+      #     username: ${{ env.DOCKER_USERNAME }}
+      #     password: ${{ env.DOCKER_PASSWORD }}
+
+      - name: Install Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          username: ${{ env.DOCKER_USERNAME }}
-          password: ${{ env.DOCKER_PASSWORD }}
+          go-version-file: go.mod
+          cache: 'false'
 
-      - name: Start Docker Service
+      - name: Install dependencies
+        run: |
+          choco install make --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go install github.com/magefile/mage@69e6f824732575e57977f68f8f3dd78313d666e5 # v1.16
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@c0d3ddc9cf3faa61a4e378e879ece580256d76e5 # v2.12.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Start Docker service
         run: |
           $dockerSvc = Get-Service -Name "docker"
           if ($dockerSvc.Status -ne "Running") {
             Start-Service -Name "docker"
           }
 
-      - name: Install dependencies
-        run: |
-          go install github.com/magefile/mage@latest
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-
       - name: Build binaries
         run: |
           set PSModulePath=&&powershell -command "mage ci"
 
-      # Simple local build using Makefile
-      - name: Build Windows 2022 image using Makefile
-        run: make build-ltsc2022 TAG=${{ env.TAG }} REPO=${{ env.REPO }}
-
-      # Push using Makefile
-      - name: Push to public registry
-        run: make push-image TAG=${{ env.TAG }} REPO=${{ env.REPO }} NANOSERVER_VERSION=ltsc2022
-
-  # Example of using the publish-image action with Makefile targets
-  # This is the recommended approach for multi-registry scenarios
-  publish-to-public-and-prime:
-    runs-on: ubuntu-latest
-    needs: [ build-push-windows-2022 ]
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Read secrets
-        uses: rancher-eio/read-vault-secrets@main
-        with:
-          secrets: |
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
-            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
-            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD ;
-
-      # Publish to public registry using the publish-image action
-      # The action will execute: make push-image TAG=... REPO=... NANOSERVER_VERSION=...
-      - name: Publish to public registry
-        uses: rancher/ecm-distro-tools/actions/publish-image@master
+      - name: Publish image to Docker Hub
+        uses: rancher/ecm-distro-tools/actions/publish-image@cb28a7b51677fcc87dd985679e78e0fe51e1f9af
         with:
           image: wins
-          tag: ${{ github.ref_name }}
+          tag: ${{ inputs.tag }}
           platforms: windows/amd64
-
-          public-repo: rancher
-          public-username: ${{ env.DOCKER_USERNAME }}
-          public-password: ${{ env.DOCKER_PASSWORD }}
+          skip-buildx-setup: true
+          public-repo: vardhaman123
+          public-username: ""
+          public-password: ""
           make-target: push-image
           push-to-prime: false
 
-      # Publish to prime registry (only for non-RC releases)
-      - name: Publish to prime registry
-        if: ${{ !contains(github.ref_name, '-rc') }}
-        uses: rancher/ecm-distro-tools/actions/publish-image@master
-        with:
-          image: wins
-          tag: ${{ github.ref_name }}
-          platforms: windows/amd64
-          push-to-public: false
+  # create-manifest:
+  #   needs: publish-image
+  #   runs-on: ubuntu-latest
+  #   permissions:
+  #     id-token: write
+  #   env:
+  #     REPO: rancher
+  #     TAG: ${{ inputs.tag }}
+  #   steps:
+  #     - name: Retrieve Docker Hub credentials
+  #       uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
+  #       with:
+  #         secrets: |
+  #           secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
+  #           secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD
 
-          prime-repo: rancher
-          prime-registry: ${{ env.PRIME_REGISTRY }}
-          prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
-          prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
-          prime-make-target: push-prime-image
+  #     - name: Log in to Docker Hub
+  #       uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+  #       with:
+  #         username: ${{ env.DOCKER_USERNAME }}
+  #         password: ${{ env.DOCKER_PASSWORD }}
 
-# NOTES:
-# 
-# 1. This workflow is for demonstration purposes. The actual release.yaml may differ.
-#
-# 2. The publish-image action accepts the following inputs:
-#    - image: Image name (e.g., 'wins')
-#    - tag: Image tag (e.g., 'v1.0.0')
-#    - platforms: Target platforms (Windows: 'windows/amd64')
-#    - make-target: Makefile target to execute (e.g., 'push-image', 'push-prime-image')
-#    - public-repo: Repository for public registry
-#    - public-username/password: Docker Hub credentials
-#    - prime-repo: Repository for prime registry
-#    - prime-registry: Prime registry URL
-#    - prime-username/password: Prime registry credentials
-#    - push-to-public: Set to 'false' to skip public push
-#    - push-to-prime: Set to 'false' to skip prime push
-#
-# 3. For Windows images, you need Windows runners (windows-2019, windows-2022, windows-2025)
-#    to build the images. Linux runners cannot build Windows container images.
-#
-# 4. The Makefile targets automatically set the image name in the format:
-#    $(REPO)/$(IMAGE):$(TAG)-windows-$(NANOSERVER_VERSION)
-#
-# 5. For release candidates (-rc suffix), prevent pushing to prime registry with:
-#    if: ${{ !contains(github.ref_name, '-rc') }}
+  #     - name: Create and push manifest
+  #       run: |
+  #         docker manifest create "${REPO}/wins:${TAG}" "${REPO}/wins:${TAG}-windows-ltsc2022" "${REPO}/wins:${TAG}-windows-ltsc2019"
+  #         docker manifest push "${REPO}/wins:${TAG}"

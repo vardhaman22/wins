@@ -11,7 +11,7 @@ NANOSERVER_VERSION ?= ltsc2022
 # For local development, you can override this
 TARGET_PLATFORMS ?= windows/amd64
 
-# IID_FILE_FLAG is set by the action and must be included in push-prime-image target
+# IID_FILE_FLAG is set by the action and is required for Prime publishing
 IID_FILE_FLAG ?=
 
 # Derived variables
@@ -26,7 +26,7 @@ help:
 	@echo "  make build-ltsc2019       - Build Windows image for ltsc2019"
 	@echo "  make build-ltsc2022       - Build Windows image for ltsc2022"
 	@echo "  make push-image           - Build and push image to public registry (used by publish-image action)"
-	@echo "  make push-prime-image     - Build and push image to prime registry with attestations (used by publish-image action)"
+	@echo "  make push-prime-image     - Existing target; not ready for Prime publishing"
 	@echo "  make clean                - Clean up built artifacts"
 	@echo ""
 	@echo "Variables:"
@@ -62,12 +62,10 @@ build-ltsc2025:
 .PHONY: push-image
 push-image:
 	@echo "Building and pushing image $(IMAGE_NAME) for Windows..."
-	./scripts/build-image.ps1 -NanoServerVersion "$(NANOSERVER_VERSION)" -Repo "$(REPO)" -Tag "$(TAG)"
+	powershell -NoProfile -File ./scripts/build-image.ps1 -NanoServerVersion "$(NANOSERVER_VERSION)" -Repo "$(REPO)" -Tag "$(TAG)"
 	docker push "$(IMAGE_NAME)-windows-$(NANOSERVER_VERSION)"
 
-# Target for publish-image action to push to prime registry with SBOM and provenance
-# This includes signing and attestations for supply chain security
-# The IID_FILE_FLAG is set by the action to track image IDs for signatures
+# This target does not produce the image ID and attestations required by publish-image.
 .PHONY: push-prime-image
 push-prime-image:
 	@echo "Building and pushing prime image $(IMAGE_NAME) for Windows with attestations..."
