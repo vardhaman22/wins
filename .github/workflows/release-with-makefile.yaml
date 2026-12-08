@@ -88,8 +88,8 @@ jobs:
           platforms: windows/amd64
           skip-buildx-setup: true
           public-repo: vardhaman123
-          public-username: ""
-          public-password: ""
+          public-username: ${{ secrets.DOCKER_USERNAME }}
+          public-password: ${{ secrets.DOCKER_PASSWORD }}
           make-target: push-image
           push-to-prime: false
 
