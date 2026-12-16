@@ -6,89 +6,42 @@ on:
       - '*'
 
 jobs:
-  create-push-image-windows-2022:
-    runs-on: windows-2022
+  publish-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            nanoserver: ltsc2022
+          # ltsc2019 images are built on a windows-2025 runner
+          - runner: windows-2025
+            nanoserver: ltsc2019
+    runs-on: ${{ matrix.runner }}
     env:
-      REPO: rancher
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ github.ref_name }}
+      NANOSERVER_VERSION: ${{ matrix.nanoserver }}
+      IMAGE_TAG: ${{ github.ref_name }}-windows-${{ matrix.nanoserver }}
     permissions:
       contents: read
+      # id-token is needed for:
+      # - OIDC for cosign's use in ecm-distro-tools/publish-image.
+      # - Reading vault secrets in rancher-eio/read-vault-secrets.
       id-token: write
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
 
-      - name: retrieve dockerhub credentials
+      - name: Load secrets from Vault
         uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
         with:
           secrets: |
             secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
-        with:
-          username: ${{ env.DOCKER_USERNAME }}
-          password: ${{ env.DOCKER_PASSWORD }}
-
-      - name: Install Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: 'go.mod'
-          cache: 'false'
-
-      - name: Install Dependencies
-        run: |
-          go install github.com/magefile/mage@69e6f824732575e57977f68f8f3dd78313d666e5 # v1.16
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@c0d3ddc9cf3faa61a4e378e879ece580256d76e5 # v2.12.2
-
-      # added a start docker service step to ensure that the docker service is running before running the e2e tests
-      - name: Start Docker Service
-        id: start-docker-service
-        run: |
-          $dockerSvc = Get-Service -Name "docker"
-          if ($dockerSvc.Status -ne "Running") {
-            Start-Service -Name "docker"
-          }
-
-      - name: build-binary
-        run: |
-          set PSModulePath=&&powershell -command "mage ci"
-
-      # Note: We cannot use the docker/build-push-action as it requires dependencies
-      # which cannot be installed onto windows VMs. Additionally, it is not possible to cross compile
-      # Windows images on linux. So, we're stuck with manual docker commands.
-      - name: Build Windows 2022
-        run: ./scripts/build-image.ps1 -NanoServerVersion "ltsc2022" -Repo "${{ env.REPO }}" -Tag "${{ env.TAG }}"
-
-      - name: push images
-        run: |
-          docker push ${{ env.REPO }}/wins:${{ env.TAG }}-windows-ltsc2022
-
-  create-push-image-windows-2019-using-2025:
-    runs-on: windows-2025
-    env:
-      REPO: rancher
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ github.ref_name }}
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-
-      - name: retrieve dockerhub credentials
-        uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
-        with:
-          secrets: |
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
-        with:
-          username: ${{ env.DOCKER_USERNAME }}
-          password: ${{ env.DOCKER_PASSWORD }}
+            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials registry | STAGE_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials username | STAGE_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials password | STAGE_REGISTRY_PASSWORD
 
       # This step is required otherwise the 'mage'
       # command cannot be used in subsequent steps
@@ -98,10 +51,15 @@ jobs:
           go-version-file: 'go.mod'
           cache: 'false'
 
+      # 'make' is required by the publish-image action
       - name: Install Dependencies
         run: |
+          choco install make --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go install github.com/magefile/mage@69e6f824732575e57977f68f8f3dd78313d666e5 # v1.16
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@c0d3ddc9cf3faa61a4e378e879ece580256d76e5 # v2.12.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # added a start docker service step to ensure that the docker service is running before running the e2e tests
       - name: Start Docker Service
@@ -116,21 +74,46 @@ jobs:
         run: |
           set PSModulePath=&&powershell -command "mage ci"
 
-      # Note: We cannot use the docker/build-push-action as it requires dependencies
-      # which cannot be installed onto windows VMs. Additionally, it is not possible to cross compile
-      # Windows images on linux. So, we're stuck with manual docker commands.
-      - name: Build Windows 2019
-        run: ./scripts/build-image.ps1 -NanoServerVersion "ltsc2019" -Repo "${{ env.REPO }}" -Tag "${{ env.TAG }}"
+      # QEMU/buildx setup is skipped because it is not available on Windows runners;
+      # the default builder is used ('docker buildx build' is experimental for Windows images).
+      - name: Publish images to public and staging
+        uses: rancher/ecm-distro-tools/actions/publish-image@c4025043b1e2af0a5a522f74b456b20f04e3d61e # v0.78.5
+        with:
+          image: wins
+          tag: ${{ env.IMAGE_TAG }}
+          platforms: windows/amd64
+          skip-buildx-setup: true
+          push-to-public: true
+          public-registry: docker.io
+          public-repo: rancher
+          public-username: ${{ env.DOCKER_USERNAME }}
+          public-password: ${{ env.DOCKER_PASSWORD }}
+          make-target: push-image
+          prime-repo: rancher
+          identity-registry: ${{ env.PRIME_REGISTRY }}
+          prime-registry: ${{ env.STAGE_REGISTRY }}
+          prime-username: ${{ env.STAGE_REGISTRY_USERNAME }}
+          prime-password: ${{ env.STAGE_REGISTRY_PASSWORD }}
+          prime-make-target: push-prime-image
 
-      - name: push images
-        run: |
-          docker push ${{ env.REPO }}/wins:${{ env.TAG }}-windows-ltsc2019
+      - name: Publish images to Prime
+        if: ${{ !contains(github.ref_name, '-rc') }} # never push pre-release images to prime
+        uses: rancher/ecm-distro-tools/actions/publish-image@c4025043b1e2af0a5a522f74b456b20f04e3d61e # v0.78.5
+        with:
+          image: wins
+          tag: ${{ env.IMAGE_TAG }}
+          platforms: windows/amd64
+          skip-buildx-setup: true
+          push-to-public: false
+          prime-registry: ${{ env.PRIME_REGISTRY }}
+          prime-repo: rancher
+          prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
+          prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
+          prime-make-target: push-prime-image
 
   create-draft:
     runs-on: ubuntu-latest
-    needs:
-    - create-push-image-windows-2022
-    - create-push-image-windows-2019-using-2025
+    needs: publish-image
     permissions:
       contents: write
       id-token: write
@@ -142,7 +125,7 @@ jobs:
           gh release create -R "${GITHUB_REPOSITORY}" --draft --generate-notes "${GITHUB_REF_NAME}"
 
   build-binaries:
-    needs: [ create-draft, create-push-image-windows-2019-using-2025, create-push-image-windows-2022 ]
+    needs: [ create-draft, publish-image ]
     runs-on: windows-2022
     permissions:
       contents: write # required for writing release artifacts
@@ -181,20 +164,25 @@ jobs:
           if-no-files-found: error
 
   create-manifest:
-    needs: [ create-push-image-windows-2019-using-2025, create-push-image-windows-2022 ]
+    needs: publish-image
     permissions:
       id-token: write
     env:
-      REPO: rancher
       TAG: ${{ github.ref_name }}
     runs-on: ubuntu-latest
     steps:
-      - name: retrieve dockerhub credentials
+      - name: Load secrets from Vault
         uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
         with:
           secrets: |
             secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKER_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD
+            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKER_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials registry | STAGE_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials username | STAGE_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials password | STAGE_REGISTRY_PASSWORD
 
       - name: Log in to Docker Hub
         uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
@@ -202,10 +190,36 @@ jobs:
           username: ${{ env.DOCKER_USERNAME }}
           password: ${{ env.DOCKER_PASSWORD }}
 
-      - name: create manifest list
+      - name: Log in to staging registry
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        with:
+          registry: ${{ env.STAGE_REGISTRY }}
+          username: ${{ env.STAGE_REGISTRY_USERNAME }}
+          password: ${{ env.STAGE_REGISTRY_PASSWORD }}
+
+      - name: Log in to Prime registry
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        with:
+          registry: ${{ env.PRIME_REGISTRY }}
+          username: ${{ env.PRIME_REGISTRY_USERNAME }}
+          password: ${{ env.PRIME_REGISTRY_PASSWORD }}
+
+      - name: create manifest lists
         run: |
-          docker manifest create ${{ env.REPO }}/wins:${{ env.TAG }} ${{ env.REPO }}/wins:${{ env.TAG }}-windows-ltsc2022 ${{ env.REPO }}/wins:${{ env.TAG }}-windows-ltsc2019
-          docker manifest push ${{ env.REPO }}/wins:${{ env.TAG }}
+          create_manifest() {
+            local image="$1/wins"
+            docker manifest create "${image}:${TAG}" "${image}:${TAG}-windows-ltsc2022" "${image}:${TAG}-windows-ltsc2019"
+            docker manifest push "${image}:${TAG}"
+          }
+
+          create_manifest "docker.io/rancher"
+          create_manifest "${STAGE_REGISTRY}/rancher"
+
+          # never push pre-release images to prime
+          if [[ "${TAG}" != *"-rc"* ]]; then
+            create_manifest "${PRIME_REGISTRY}/rancher"
+          fi
 
   finalize-github-release:
     name: Publish GitHub release
