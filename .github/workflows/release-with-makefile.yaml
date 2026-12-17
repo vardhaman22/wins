@@ -74,6 +74,8 @@ jobs:
           if ($dockerSvc.Status -ne "Running") {
             Start-Service -Name "docker"
           }
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build binaries
         run: |
@@ -87,7 +89,7 @@ jobs:
           image: wins
           tag: ${{ inputs.tag }}-windows-${{ matrix.nanoserver }}
           platforms: windows/amd64
-          skip-buildx-setup: false
+          skip-buildx-setup: true
           push-to-public: false
           prime-registry: index.docker.io
           prime-repo: vardhaman123
