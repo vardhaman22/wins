@@ -64,11 +64,10 @@ jobs:
         run: |
           choco install make --yes --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go install github.com/magefile/mage@69e6f824732575e57977f68f8f3dd78313d666e5 # v1.16
+          go install github.com/magefile/mage@0953947c1673fd745a51c032aadeb3c63f9f3368 # v1.16
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@c0d3ddc9cf3faa61a4e378e879ece580256d76e5 # v2.12.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Start Docker service
         run: |
           $dockerSvc = Get-Service -Name "docker"
@@ -88,7 +87,7 @@ jobs:
           image: wins
           tag: ${{ inputs.tag }}-windows-${{ matrix.nanoserver }}
           platforms: windows/amd64
-          skip-buildx-setup: true
+          skip-buildx-setup: false
           push-to-public: false
           prime-registry: index.docker.io
           prime-repo: vardhaman123
