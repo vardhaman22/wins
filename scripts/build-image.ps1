@@ -84,7 +84,7 @@ $buildArgs = @(
 
 # Don't run this command from the scripts directory, always use the parent directory (i.e ./scripts/build-image)
 if ($Push) {
-    $buildArgs += @("--platform", $Platform, "--provenance=false", "--sbom=false", "--push")
+    $buildArgs += @("--platform", $Platform, "--sbom=true --attest type=provenance,mode=max", "--push")
     if ($IidFile -ne "") {
         # The publish-image action creates the file with a bash (unix style) path
         if ($IidFile.StartsWith("/") -and (Get-Command cygpath -ErrorAction SilentlyContinue)) {
