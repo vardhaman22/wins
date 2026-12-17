@@ -1,0 +1,82 @@
+# Sets up a standalone BuildKit (containerd worker) on a Windows runner and registers it as the
+# default buildx builder through the remote driver.
+#
+# Docker Engine on Windows only ships the legacy builder, and the docker-container driver cannot
+# run Linux BuildKit images there, so 'docker buildx build' needs its own buildkitd.exe.
+# See https://github.com/moby/buildkit/blob/master/docs/windows.md (experimental).
+name: Setup Windows BuildKit
+description: Install containerd and buildkitd on a Windows runner and configure a remote buildx builder.
+
+inputs:
+  containerd-version:
+    description: containerd release to install (without the leading v).
+    default: 2.4.3
+  buildkit-version:
+    description: BuildKit release to install (with the leading v).
+    default: v0.35.2
+
+runs:
+  using: composite
+  steps:
+    - name: Install containerd and BuildKit
+      shell: pwsh
+      env:
+        CONTAINERD_VERSION: ${{ inputs.containerd-version }}
+        BUILDKIT_VERSION: ${{ inputs.buildkit-version }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+        $work = Join-Path $env:RUNNER_TEMP 'buildkit-setup'
+        New-Item -ItemType Directory -Force -Path "$work\containerd", "$work\buildkit" | Out-Null
+
+        $cdDir = Join-Path $env:ProgramFiles 'containerd'
+        $bkDir = Join-Path $env:ProgramFiles 'buildkit'
+        New-Item -ItemType Directory -Force -Path $cdDir, $bkDir | Out-Null
+
+        curl.exe -fsSL -o "$work\containerd.tar.gz" "https://github.com/containerd/containerd/releases/download/v$env:CONTAINERD_VERSION/containerd-$env:CONTAINERD_VERSION-windows-amd64.tar.gz"
+        if ($LASTEXITCODE -ne 0) { throw 'failed to download containerd' }
+        & $tar -xzf "$work\containerd.tar.gz" -C "$work\containerd"
+        Copy-Item "$work\containerd\bin\*" $cdDir -Force
+
+        curl.exe -fsSL -o "$work\buildkit.tar.gz" "https://github.com/moby/buildkit/releases/download/$env:BUILDKIT_VERSION/buildkit-$env:BUILDKIT_VERSION.windows-amd64.tar.gz"
+        if ($LASTEXITCODE -ne 0) { throw 'failed to download buildkit' }
+        & $tar -xzf "$work\buildkit.tar.gz" -C "$work\buildkit"
+        Copy-Item "$work\buildkit\bin\*" $bkDir -Force
+
+        # make the binaries available to the following steps
+        Add-Content -Path $env:GITHUB_PATH -Value $cdDir
+        Add-Content -Path $env:GITHUB_PATH -Value $bkDir
+
+    - name: Start containerd and buildkitd
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $cdDir = Join-Path $env:ProgramFiles 'containerd'
+        $bkDir = Join-Path $env:ProgramFiles 'buildkit'
+        $bkLog = Join-Path $env:RUNNER_TEMP 'buildkitd.log'
+
+        & "$cdDir\containerd.exe" config default | Out-File "$cdDir\config.toml" -Encoding ascii
+        & "$cdDir\containerd.exe" --register-service
+        Start-Service containerd
+
+        & "$bkDir\buildkitd.exe" --register-service --service-name buildkitd --debug --log-file $bkLog
+        sc.exe config buildkitd depend= containerd
+        Start-Service buildkitd
+
+        # wait for the named pipe to accept connections
+        $ready = $false
+        for ($i = 0; $i -lt 30; $i++) {
+          & "$bkDir\buildctl.exe" debug workers 2>$null
+          if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+          Start-Sleep -Seconds 2
+        }
+        if (-not $ready) {
+          Get-Content $bkLog -ErrorAction SilentlyContinue
+          throw 'buildkitd did not become ready'
+        }
+
+    - name: Setup Docker Buildx (remote BuildKit)
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        driver: remote
+        endpoint: npipe:////./pipe/buildkitd

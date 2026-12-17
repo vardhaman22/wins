@@ -32,8 +32,10 @@ jobs:
           if ($dockerSvc.Status -ne "Running") {
             Start-Service -Name "docker"
           }
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+
+      - name: Setup Windows BuildKit
+        uses: ./.github/actions/setup-windows-buildkit
 
       - name: Validate image tag
         shell: bash
@@ -77,7 +79,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@c0d3ddc9cf3faa61a4e378e879ece580256d76e5 # v2.12.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      
 
       - name: Build binaries
         run: |

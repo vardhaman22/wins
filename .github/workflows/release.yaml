@@ -72,8 +72,12 @@ jobs:
         run: |
           set PSModulePath=&&powershell -command "mage ci"
 
-      # QEMU/buildx setup is skipped because it is not available on Windows runners;
-      # the default builder is used ('docker buildx build' is experimental for Windows images).
+      # Standalone containerd + buildkitd with a remote buildx builder; the Docker Engine
+      # on Windows has no BuildKit and the plugin's docker-container driver is Linux-only.
+      - name: Setup Windows BuildKit
+        uses: ./.github/actions/setup-windows-buildkit
+
+      # The action's own QEMU/buildx setup is skipped because it is not available on Windows runners.
       - name: Publish images to public and staging
         uses: rancher/ecm-distro-tools/actions/publish-image@c4025043b1e2af0a5a522f74b456b20f04e3d61e # v0.78.5
         with:
