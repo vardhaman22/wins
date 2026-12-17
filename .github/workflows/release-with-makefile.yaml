@@ -86,14 +86,14 @@ jobs:
       # The action rejects the exact string "docker.io" as prime registry (outside ecm-distro-tools).
       # "index.docker.io" is the same registry, so it is used here to test the prime path against Docker Hub.
       - name: Publish image to Prime (Docker Hub test)
-        uses: rancher/ecm-distro-tools/actions/publish-image@c4025043b1e2af0a5a522f74b456b20f04e3d61e # v0.78.5
+        uses: ./.github/actions/publish-image-local # v0.78.5
         with:
           image: wins
           tag: ${{ inputs.tag }}-windows-${{ matrix.nanoserver }}
           platforms: windows/amd64
           skip-buildx-setup: true
           push-to-public: false
-          prime-registry: index.docker.io
+          prime-registry: docker.io
           prime-repo: vardhaman123
           prime-username: ${{ secrets.DOCKER_USERNAME }}
           prime-password: ${{ secrets.DOCKER_PASSWORD }}
