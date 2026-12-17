@@ -33,10 +33,6 @@ jobs:
             Start-Service -Name "docker"
           }
 
-
-      - name: Setup Windows BuildKit
-        uses: ./.github/actions/setup-windows-buildkit
-
       - name: Validate image tag
         shell: bash
         env:
@@ -51,6 +47,9 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           ref: refs/tags/${{ inputs.tag }}
+
+      - name: Setup Windows BuildKit
+        uses: ./.github/actions/setup-windows-buildkit
 
       # - name: Retrieve Docker Hub credentials
       #   uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
